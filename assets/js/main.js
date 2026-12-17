@@ -132,31 +132,51 @@
   });
   const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+  // On phones, show the first few matches and a "Show all" button to keep the page short.
+  const mobileMQ = window.matchMedia("(max-width: 700px)");
+  const MOBILE_LIMIT = 5;
+  let pubsExpanded = false;
+  const pubList = $("#pubs");
+  const moreWrap = document.createElement("div");
+  moreWrap.className = "pub-more-wrap";
+  moreWrap.hidden = true;
+  const moreBtn = document.createElement("button");
+  moreBtn.type = "button";
+  moreBtn.className = "btn btn-ghost";
+  moreWrap.appendChild(moreBtn);
+  pubList && pubList.after(moreWrap);
+
   const applyPubs = () => {
     const q = (search ? search.value : "").trim().toLowerCase();
+    const limit = mobileMQ.matches && !pubsExpanded ? MOBILE_LIMIT : Infinity;
     let shown = 0;
     pubs.forEach(p => {
       const tags = (p.dataset.tags || "").split(" ");
       const okF = activeFilter === "all" || tags.includes(activeFilter);
       const okQ = !q || p.dataset.text.includes(q);
-      const show = okF && okQ;
-      p.hidden = !show;
+      const match = okF && okQ;
+      if (match) shown++;
+      p.hidden = !match || shown > limit;
       const t = $(".pub-title", p);
       t.innerHTML = t.dataset.orig;
-      if (show && q.length > 1) {
+      if (match && q.length > 1) {
         t.innerHTML = t.dataset.orig.replace(new RegExp("(" + escapeRe(q) + ")", "ig"), "<mark>$1</mark>");
       }
-      if (show) shown++;
     });
     if (countEl) countEl.textContent = shown;
     if (emptyEl) emptyEl.hidden = shown !== 0;
+    moreWrap.hidden = !(shown > limit);
+    moreBtn.textContent = `Show all ${shown} publications`;
   };
+  moreBtn.addEventListener("click", () => { pubsExpanded = true; applyPubs(); });
   pubFilters.forEach(b => b.addEventListener("click", () => {
     activeFilter = b.dataset.filter;
     pubFilters.forEach(x => x.setAttribute("aria-pressed", String(x === b)));
     applyPubs();
   }));
   search && search.addEventListener("input", applyPubs);
+  mobileMQ.addEventListener ? mobileMQ.addEventListener("change", applyPubs) : mobileMQ.addListener(applyPubs);
+  applyPubs();
 
   const copyText = async (text) => {
     try { await navigator.clipboard.writeText(text); return true; }
@@ -187,6 +207,25 @@
     expBtns.forEach(x => x.setAttribute("aria-pressed", String(x === b)));
     jobs.forEach(j => { j.hidden = !(f === "all" || j.dataset.cat === f); });
   }));
+  // Bullet lists collapse to 4 items on desktop and 2 on phones (CSS); make sure every
+  // collapsible list has a toggle, hidden on desktop where nothing is collapsed.
+  $$(".job-body").forEach(body => {
+    const ul = $(":scope > ul:not(.chips)", body);
+    if (!ul) return;
+    ul.classList.add("pts");
+    const n = ul.children.length;
+    let btn = $(".toggle-more", body);
+    if (n <= 2) { btn && btn.remove(); return; }
+    if (!btn) {
+      btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "toggle-more";
+      btn.setAttribute("aria-expanded", "false");
+      btn.textContent = "Show more";
+      ul.after(btn);
+    }
+    btn.classList.toggle("desktop-hidden", n <= 4);
+  });
   $$(".toggle-more").forEach(btn => btn.addEventListener("click", () => {
     const body = btn.closest(".job-body");
     const open = body.classList.toggle("expanded");
@@ -245,4 +284,16 @@
       toast("Opening your email app…");
     });
   }
+})();
+
+/* About: "Read full bio" on phones */
+(() => {
+  const btn = document.querySelector(".read-bio");
+  if (!btn) return;
+  btn.addEventListener("click", () => {
+    const box = btn.closest(".about-text");
+    const open = box.classList.toggle("open");
+    btn.setAttribute("aria-expanded", String(open));
+    btn.textContent = open ? "Show less" : "Read full bio";
+  });
 })();
